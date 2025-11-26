@@ -1,0 +1,225 @@
+﻿<div class="gift-prize-settings">
+    <h2>Настройки плагина "Подарок для вас"</h2>
+    
+    <div class="settings-form">
+        <form id="gift-prize-settings-form">
+            <div class="form-group">
+                <label for="list_id">Выберите набор товаров (set)</label>
+                <select id="list_id" name="{$namespace}[list_id]">
+                    <option value="">-- Не выбран --</option>
+                    {if $sets}
+                        {foreach $sets as $set}
+                            {assign var="selected_value" value=$settings.list_id|default:''}
+                            <option value="{$set.id}" {if $selected_value == $set.id}selected="selected"{/if}>
+                                {$set.name}
+                            </option>
+                        {/foreach}
+                    {/if}
+                </select>
+                <p class="description">
+                    Из этого набора будет выбираться случайный товар как подарок для пользователя
+                </p>
+            </div>
+
+            <div class="form-group">
+                <button type="submit" class="button button-primary">Сохранить</button>
+            </div>
+        </form>
+        
+        {if $plugin_error}
+            <div id="settings-error" style="display: block; margin-top: 10px; padding: 10px; border-radius: 4px; background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; white-space: pre-wrap;">
+                <strong>Ошибка плагина:</strong>
+                <pre>{$plugin_error_full|escape}</pre>
+            </div>
+        {/if}
+
+        <div id="settings-message" style="display: none; margin-top: 10px; padding: 10px; border-radius: 4px;">
+        </div>
+    </div>
+
+    <div class="gift-prize-info">
+        <h3>Информация</h3>
+        <p>
+            Плагин "Подарок для вас" добавляет на сайт новую страницу <strong>/gift-prize/</strong>,
+            где пользователи могут получить случайный товар из выбранного набора.
+        </p>
+    </div>
+</div>
+
+<style>
+    .gift-prize-settings {
+        max-width: 600px;
+        margin: 20px 0;
+    }
+
+    .settings-form {
+        background: #f9f9f9;
+        padding: 15px;
+        border-radius: 4px;
+        margin-bottom: 20px;
+    }
+
+    .form-group {
+        margin-bottom: 15px;
+    }
+
+    .form-group label {
+        display: block;
+        margin-bottom: 5px;
+        font-weight: bold;
+    }
+
+    .form-group select {
+        width: 100%;
+        padding: 8px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+    }
+
+    .description {
+        font-size: 12px;
+        color: #666;
+        margin-top: 5px;
+    }
+
+    .button {
+        padding: 8px 16px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        cursor: pointer;
+        background: #f5f5f5;
+    }
+
+    .button-primary {
+        background: #0088cc;
+        color: white;
+        border-color: #0088cc;
+    }
+
+    .button-primary:hover {
+        background: #0066aa;
+    }
+
+    #settings-message {
+        border: 1px solid #ddd;
+    }
+
+    #settings-message.success {
+        background: #d4edda;
+        border-color: #c3e6cb;
+        color: #155724;
+    }
+
+    #settings-message.error {
+        background: #f8d7da;
+        border-color: #f5c6cb;
+        color: #721c24;
+    }
+
+    .gift-prize-info {
+        background: #f0f7ff;
+        padding: 15px;
+        border-radius: 4px;
+        border-left: 4px solid #0088cc;
+    }
+</style>
+
+<script>
+    (function() {
+        var form = document.getElementById('gift-prize-settings-form');
+        if (form) {
+            form.addEventListener('submit', function(e) {
+                e.preventDefault();
+                console.log('gift_prize: submit handler called');
+                
+                var messageDiv = document.getElementById('settings-message');
+                var submitBtn = form.querySelector('button[type="submit"]');
+
+                submitBtn.disabled = true;
+                messageDiv.style.display = 'none';
+
+                var formData = new FormData();
+                formData.append('{$namespace}[list_id]', document.getElementById('list_id').value);
+                // Debug: list formData entries
+                try {
+                    var fdIter = [];
+                    formData.forEach(function(v,k){ fdIter.push(k+":"+v); });
+                    console.log('gift_prize: formData ->', fdIter);
+                } catch (ex) {
+                    console.log('gift_prize: formData iteration not supported', ex);
+                }
+
+                // Include CSRF token from cookie to satisfy waDispatch POST check
+                function getCookie(name) {
+                    var matches = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([.$?*|{}()\[\]\\\/\+^])/g, '\\$1') + '=([^;]*)'));
+                    return matches ? decodeURIComponent(matches[1]) : undefined;
+                }
+                var csrf = getCookie('_csrf');
+                if (csrf) {
+                    formData.append('_csrf', csrf);
+                }
+
+                // Prefer explicit save URL provided by server; fallback to currentUrl-based heuristic
+                var saveUrl = null;
+                var serverSaveUrl = '{$save_url}';
+                if (serverSaveUrl && serverSaveUrl.length) {
+                    saveUrl = serverSaveUrl;
+                } else {
+                    var currentUrl = window.location.href;
+                    saveUrl = currentUrl.replace(/module=settings/, 'module=settingsSave').replace(/action=\w+/, 'action=save');
+                    if (currentUrl.indexOf('module=') === -1) {
+                        saveUrl = currentUrl + (currentUrl.indexOf('?') > -1 ? '&' : '?') + 'module=settingsSave&action=save';
+                    }
+                }
+
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', saveUrl, true);
+                // Mark request as AJAX so server-side will treat it as XHR and return JSON
+                xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                xhr.setRequestHeader('Accept', 'application/json');
+
+                xhr.onload = function() {
+                    console.log('gift_prize: XHR load; status=', xhr.status, 'responseLength=', xhr.responseText ? xhr.responseText.length : 0);
+                    submitBtn.disabled = false;
+
+                    try {
+                        var response = JSON.parse(xhr.responseText);
+                        if (response.status === 'ok') {
+                            messageDiv.textContent = 'Настройки сохранены';
+                            messageDiv.classList.remove('error');
+                            messageDiv.classList.add('success');
+                        } else {
+                                // If backend returned full error, show it verbatim inside a <pre>
+                                if (response.error_full) {
+                                    messageDiv.innerHTML = '<strong>Ошибка плагина:</strong><pre>' + (response.error_full.replace(/</g, '&lt;')) + '</pre>';
+                                } else {
+                                    messageDiv.textContent = response.message || response.error || 'Ошибка при сохранении';
+                                }
+                                messageDiv.classList.remove('success');
+                                messageDiv.classList.add('error');
+                            }
+                        messageDiv.style.display = 'block';
+                    } catch (e) {
+                        console.error('gift_prize: JSON parse error, raw response:', xhr.responseText);
+                        messageDiv.textContent = 'Ошибка при обработке ответа: ' + e.message + '\nСервер вернул:\n' + xhr.responseText.substring(0, 2000);
+                        messageDiv.classList.remove('success');
+                        messageDiv.classList.add('error');
+                        messageDiv.style.display = 'block';
+                    }
+                };
+
+                xhr.onerror = function() {
+                    submitBtn.disabled = false;
+                    console.error('gift_prize: XHR error', xhr);
+                    messageDiv.textContent = 'Ошибка сети';
+                    messageDiv.classList.remove('success');
+                    messageDiv.classList.add('error');
+                    messageDiv.style.display = 'block';
+                };
+
+                console.log('gift_prize: sending XHR to', saveUrl);
+                xhr.send(formData);
+            });
+        }
+    })();
+</script>

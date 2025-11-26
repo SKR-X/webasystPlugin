@@ -1,0 +1,176 @@
+<link rel="stylesheet" href="<?php echo htmlspecialchars($wa_app_static_url, ENT_QUOTES); ?>/plugins/gift_prize/css/frontend.css">
+
+<?php if (!$configured): ?>
+    <div class="gift-prize-error">
+        <p>Плагин "Подарок для вас" не настроен. Пожалуйста, обратитесь к администратору сайта.</p>
+    </div>
+<?php else: ?>
+    <div class="gift-prize-container">
+        <h1>Подарок для вас!</h1>
+        <p class="gift-prize-description">Нажмите кнопку ниже и получите случайный подарок</p>
+        
+        <button class="gift-prize-button" id="gift-prize-spin">
+            Крутить
+        </button>
+        
+        <div id="gift-prize-result" class="gift-prize-result" style="display: none;">
+            <div class="gift-prize-card">
+                <div class="gift-prize-image">
+                    <img id="gift-prize-product-image" src="" alt="Подарок">
+                </div>
+                <div class="gift-prize-info">
+                    <h2 id="gift-prize-product-name"></h2>
+                    <p class="gift-prize-price">
+                        Цена: <span id="gift-prize-product-price"></span>
+                    </p>
+                    <a id="gift-prize-product-link" href="#" class="gift-prize-product-link" target="_blank">
+                        Посмотреть товар
+                    </a>
+                </div>
+            </div>
+
+            <div class="gift-prize-email-form">
+                <h3>Укажите ваш email</h3>
+                <form id="gift-prize-form">
+                    <input type="email" id="gift-prize-email" name="email" placeholder="Ваш email" required>
+                    <input type="hidden" id="gift-prize-product-id" name="product_id" value="">
+                    <button type="submit" class="gift-prize-email-button">Отправить</button>
+                </form>
+                <div id="gift-prize-message" style="display: none;"></div>
+            </div>
+        </div>
+
+        <div id="gift-prize-loading" class="gift-prize-loading" style="display: none;">
+            <p>Загрузка...</p>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            var actionUrl = window.location.pathname;
+            var productData = null;
+
+            document.getElementById('gift-prize-spin').addEventListener('click', function() {
+                var btn = this;
+                btn.disabled = true;
+                document.getElementById('gift-prize-result').style.display = 'none';
+                document.getElementById('gift-prize-loading').style.display = 'block';
+
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', actionUrl + '?action=getGift', true);
+                xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+                
+                xhr.onload = function() {
+                    document.getElementById('gift-prize-loading').style.display = 'none';
+                    btn.disabled = false;
+
+                    try {
+                        console.log('Response:', xhr.responseText);
+                        var response = JSON.parse(xhr.responseText);
+                        var product = (response && response.data && response.data.product) ? response.data.product : null;
+
+                        if (response && response.status === 'ok' && product) {
+                            productData = product;
+                            document.getElementById('gift-prize-product-name').textContent = product.name || '';
+                            document.getElementById('gift-prize-product-price').textContent = product.price || '';
+
+                            // Use a fallback image if none provided; collapse accidental duplicate slashes
+                            var imgSrc = product.image && product.image.length ? product.image : '<?php echo htmlspecialchars($wa_app_static_url, ENT_QUOTES); ?>/plugins/gift_prize/img/placeholder.svg';
+                            if (imgSrc) {
+                                try { imgSrc = imgSrc.replace(/([^:]\/)\/+/g, '$1'); } catch (ee) { /* ignore */ }
+                            }
+                            document.getElementById('gift-prize-product-image').src = imgSrc;
+
+                            // Use server-provided product URL directly (already in correct /wa/shop/{slug}/ format)
+                            // Add scheme if missing (server returns localhost/wa/shop/... without http://)
+                            var productUrl = product.url || '#';
+                            if (productUrl !== '#' && !/^https?:\/\//i.test(productUrl)) {
+                                // Add http:// scheme if URL looks like 'localhost/...'
+                                if (/^[^\/]+\//.test(productUrl)) {
+                                    productUrl = 'http://' + productUrl;
+                                } else {
+                                    // Relative path - prefix with current origin
+                                    var origin = window.location.origin || (window.location.protocol + '//' + window.location.host);
+                                    productUrl = origin.replace(/\/$/, '') + '/' + productUrl.replace(/^\//, '');
+                                }
+                            }
+                            document.getElementById('gift-prize-product-link').href = productUrl;
+                            document.getElementById('gift-prize-product-id').value = product.id || '';
+                            document.getElementById('gift-prize-result').style.display = 'block';
+                        } else {
+                            var msg = (response && response.message) ? response.message : 'Неизвестная ошибка';
+                            // If server returns structured errors, try to read them
+                            if (response && response.errors && response.errors.length) {
+                                try { msg = response.errors[0][0] || msg; } catch (ee) {}
+                            }
+                            alert('Ошибка: ' + msg);
+                        }
+                    } catch (e) {
+                        console.error('Parse error:', e, 'Response:', xhr.responseText);
+                        alert('Ошибка при обработке ответа: ' + (e && e.message ? e.message : e));
+                    }
+                };
+
+                xhr.onerror = function() {
+                    document.getElementById('gift-prize-loading').style.display = 'none';
+                    btn.disabled = false;
+                    alert('Ошибка сети');
+                };
+
+                xhr.send('');
+            });
+
+            document.getElementById('gift-prize-form').addEventListener('submit', function(e) {
+                e.preventDefault();
+                
+                var email = document.getElementById('gift-prize-email').value;
+                var productId = document.getElementById('gift-prize-product-id').value;
+                var messageDiv = document.getElementById('gift-prize-message');
+                var btn = this.querySelector('button[type="submit"]');
+
+                if (!email || !productId) {
+                    messageDiv.textContent = 'Пожалуйста, заполните все поля';
+                    messageDiv.style.display = 'block';
+                    return;
+                }
+
+                btn.disabled = true;
+                messageDiv.style.display = 'none';
+
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', actionUrl + '?action=sendEmail', true);
+                xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+                
+                xhr.onload = function() {
+                    btn.disabled = false;
+
+                    try {
+                        var response = JSON.parse(xhr.responseText);
+                        messageDiv.textContent = response.message;
+                        messageDiv.style.display = 'block';
+                        
+                        if (response.status === 'ok') {
+                            messageDiv.style.color = 'green';
+                            document.getElementById('gift-prize-form').reset();
+                        } else {
+                            messageDiv.style.color = 'red';
+                        }
+                    } catch (e) {
+                        messageDiv.textContent = 'Ошибка при обработке ответа';
+                        messageDiv.style.display = 'block';
+                        messageDiv.style.color = 'red';
+                    }
+                };
+
+                xhr.onerror = function() {
+                    btn.disabled = false;
+                    messageDiv.textContent = 'Ошибка сети';
+                    messageDiv.style.display = 'block';
+                    messageDiv.style.color = 'red';
+                };
+
+                xhr.send('email=' + encodeURIComponent(email) + '&product_id=' + encodeURIComponent(productId));
+            });
+        })();
+    </script>
+<?php endif; ?>
